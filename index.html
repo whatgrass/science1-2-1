@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+  <meta charset="UTF-8">
+  <title>字形判斷實驗：先看正確字再判斷</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background: #fafafa;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .container {
+      text-align: center;
+      max-width: 650px;
+      padding: 20px;
+    }
+
+    img.char-img {
+      max-width: 280px;
+      margin: 25px 0 35px 0;
+    }
+
+    .title {
+      font-size: 1.4rem;
+      margin-bottom: 14px;
+      font-weight: bold;
+    }
+
+    .btn-correct {
+      background: #007bff;
+      color: white;
+      font-size: 1.3rem;
+      padding: 14px 26px;
+      margin: 8px;
+      cursor: pointer;
+      border: none;
+      border-radius: 6px;
+    }
+
+    .btn-wrong {
+      background: #d9534f;
+      color: white;
+      font-size: 1.3rem;
+      padding: 14px 26px;
+      margin: 8px;
+      cursor: pointer;
+      border: none;
+      border-radius: 6px;
+    }
+
+    .btn-correct:hover {
+      background: #0069d9;
+    }
+
+    .btn-wrong:hover {
+      background: #c9302c;
+    }
+
+    .start-btn {
+      background: #333;
+      color: white;
+      padding: 14px 28px;
+      font-size: 1.3rem;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 30px;
+    }
+
+    .start-btn:hover {
+      background: #000;
+    }
+
+    .hint {
+      font-size: 1rem;
+      color: #555;
+    }
+
+    .countdown {
+      font-size: 1.2rem;
+      margin-top: 10px;
+      color: #333;
+    }
+  </style>
+
+  <script>
+    // 打亂陣列
+    function shuffle(a) {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+  </script>
+
+</head>
+
+<body>
+  <div class="container" id="stage">
+    <h2>字形判斷實驗</h2>
+    <p>一題流程：</p>
+    <p>1. 先看「正確的字」5 秒鐘（下面會有倒數）</p>
+    <p>2. 接著出現一個字（可能是正確也可能是錯字），請判斷是不是剛才那個正確的字</p>
+    <p class="hint">按 F = 正確的字；按 J = 字中有錯</p>
+    <button class="start-btn" onclick="start()">開始</button>
+  </div>
+
+  <script>
+    // ====== 參數設定 ======
+    const N_TRIALS = 30;          // 題數
+    const STUDY_DURATION = 5000;  // 正確字呈現時間（ms）→ 5 秒
+
+    const STIM = {
+      correct: "img/correct.jpg",
+      wrong1: "img/wrong1.jpg",
+      wrong2: "img/wrong2.jpg",
+      wrong3: "img/wrong3.jpg",
+      wrong4: "img/wrong4.jpg",
+      wrong5: "img/wrong5.jpg"
+    };
+
+    // ====== 狀態變數 ======
+    let trials = [];       // 每題「測驗階段」要出現哪一種（correct / wrong1~5）
+    let t = 0;             // 第幾題（0-based）
+    let responses = [];    // 存結果
+    let startTime = null;  // 用來算 RT
+    let inProbe = false;   // 現在是不是在「問是不是正確的字」階段
+    let countdownIntervalId = null; // 5 秒倒數用
+
+    const stage = document.getElementById("stage");
+
+    function start() {
+      // 建立 30 題：每種（1 正 + 5 錯）各 5 題 = 30 題
+      const types = [
+        { key: "correct", ans: 0 },
+        { key: "wrong1", ans: 1 },
+        { key: "wrong2", ans: 1 },
+        { key: "wrong3", ans: 1 },
+        { key: "wrong4", ans: 1 },
+        { key: "wrong5", ans: 1 }
+      ];
+
+      trials = [];
+
+      const perType = N_TRIALS / types.length; // 30 / 6 = 5
+      types.forEach(type => {
+        for (let i = 0; i < perType; i++) {
+          trials.push({
+            probe_img: STIM[type.key],
+            probe_ans: type.ans,
+            probe_type: type.key
+          });
+        }
+      });
+
+      shuffle(trials);
+
+      t = 0;
+      responses = [];
+      inProbe = false;
+
+      document.addEventListener("keydown", keyHandler);
+
+      showStudy(); // 先從「看正確字」開始
+    }
+
+    function keyHandler(e) {
+      if (!inProbe) return; // 只有在問題階段才吃按鍵
+
+      if (e.key === "f" || e.key === "F") respond(0);
+      if (e.key === "j" || e.key === "J") respond(1);
+    }
+
+    // 第一階段：顯示正確的字 5 秒 ＋ 倒數
+    function showStudy() {
+      // 清掉舊的倒數（保險）
+      if (countdownIntervalId) {
+        clearInterval(countdownIntervalId);
+        countdownIntervalId = null;
+      }
+
+      if (t >= trials.length) {
+        endExperiment();
+        return;
+      }
+
+      inProbe = false;
+
+      stage.innerHTML = `
+        <div class="title">第 ${t + 1} / ${trials.length} 題 — 請記住這個「正確的字」</div>
+        <img src="${STIM.correct}" class="char-img">
+        <p class="hint">請專心記住這個正確字，時間結束後會出現一個字讓你判斷是否一樣。</p>
+        <p class="countdown">倒數：<span id="countdown-num">5</span> 秒</p>
+      `;
+
+      let count = STUDY_DURATION / 1000; // 5 秒
+      const countdownElem = document.getElementById("countdown-num");
+      countdownElem.textContent = count;
+
+      countdownIntervalId = setInterval(() => {
+        count--;
+        if (countdownElem) {
+          countdownElem.textContent = count;
+        }
+        if (count <= 0) {
+          clearInterval(countdownIntervalId);
+          countdownIntervalId = null;
+          showProbe();
+        }
+      }, 1000);
+    }
+
+    // 第二階段：出現 probe 字，問是不是正確的字
+    function showProbe() {
+      if (t >= trials.length) {
+        endExperiment();
+        return;
+      }
+
+      const trial = trials[t];
+      inProbe = true;
+      startTime = performance.now();
+
+      stage.innerHTML = `
+        <div class="title">第 ${t + 1} / ${trials.length} 題 — 這是剛才的正確字嗎？</div>
+        <img src="${trial.probe_img}" class="char-img">
+        <div>
+          <button class="btn-correct" onclick="respond(0)">正確的字 (F)</button>
+          <button class="btn-wrong" onclick="respond(1)">字中有錯 (J)</button>
+        </div>
+        <p class="hint">F = 正確的字；J = 字中有錯</p>
+      `;
+    }
+
+    function respond(choice) {
+      if (!inProbe) return; // 避免亂按
+      inProbe = false;
+
+      const rt = performance.now() - startTime;
+      const trial = trials[t];
+
+      const isCorrect = (choice === trial.probe_ans) ? 1 : 0;
+      const resultText = isCorrect === 1 ? "答對" : "答錯";
+
+      // 紀錄一題（讓 Excel 看起來清楚）
+      responses.push({
+        trial: t + 1,
+        study_stimulus: STIM.correct,    // 前面 5 秒看的正確字
+        probe_stimulus: trial.probe_img, // 現在看到的字
+        probe_type: trial.probe_type,    // correct / wrong1~5
+        response: choice,                // 0 = 回答正確字, 1 = 回答錯字
+        correct_answer: trial.probe_ans, // 0 = 真的正確, 1 = 真的錯字
+        correct: isCorrect,              // 1 = 答對, 0 = 答錯
+        rt: Math.round(rt),              // 反應時間（ms）
+        result_text: resultText          // 「答對」或「答錯」
+      });
+
+      t++;
+      showStudy(); // 下一題再從「看正確字」階段開始
+    }
+
+    function endExperiment() {
+      document.removeEventListener("keydown", keyHandler);
+
+      // 保險起見，把倒數也關掉
+      if (countdownIntervalId) {
+        clearInterval(countdownIntervalId);
+        countdownIntervalId = null;
+      }
+
+      stage.innerHTML = `
+        <h2>實驗結束！</h2>
+        <p>感謝你的參與！</p>
+        <button class="start-btn" onclick="downloadCSV()">下載結果</button>
+      `;
+    }
+
+    function downloadCSV() {
+      // 跟你原本的很像，再多一欄中文說明
+      let csv = "trial,study_stimulus,probe_stimulus,probe_type,response,correct_answer,correct,rt_ms,result_text\n";
+      responses.forEach(r => {
+        csv += `${r.trial},${r.study_stimulus},${r.probe_stimulus},${r.probe_type},${r.response},${r.correct_answer},${r.correct},${r.rt},${r.result_text}\n`;
+      });
+
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "results_study_probe_30trials.csv";
+      a.click();
+      window.URL.revokeObjectURL(url);
+    }
+  </script>
+
+</body>
+
+</html>
